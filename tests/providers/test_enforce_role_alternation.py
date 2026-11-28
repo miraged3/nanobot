@@ -232,9 +232,9 @@ class TestEnforceRoleAlternation:
         assert non_system[0]["content"] == _SYNTHETIC_USER_CONTENT
         assert non_system[1]["role"] == "assistant"
 
-    def test_leading_assistant_with_tool_calls_not_patched(self):
-        """An assistant message with tool_calls at the start is left as-is
-        because tool messages will follow and some providers accept this."""
+    def test_leading_assistant_with_tool_calls_inserts_synthetic_user(self):
+        """An assistant message with tool_calls at the start also gets a synthetic
+        user opener so strict providers (e.g. Gemini) do not reject system -> assistant(tool_calls)."""
         msgs = [
             {"role": "system", "content": "sys"},
             {"role": "assistant", "content": None, "tool_calls": [
@@ -244,8 +244,11 @@ class TestEnforceRoleAlternation:
         ]
         result = LLMProvider._enforce_role_alternation(msgs)
         non_system = [m for m in result if m["role"] != "system"]
-        assert non_system[0]["role"] == "assistant"
-        assert non_system[0].get("tool_calls") is not None
+        assert non_system[0] == {"role": "user", "content": _SYNTHETIC_USER_CONTENT}
+        assert non_system[1]["role"] == "assistant"
+        assert non_system[1].get("tool_calls") is not None
+        assert non_system[2]["role"] == "tool"
+        assert non_system[2]["tool_call_id"] == "tc_1"
 
     def test_user_after_system_not_patched(self):
         msgs = [

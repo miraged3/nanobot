@@ -1003,13 +1003,14 @@ class LLMProvider(ABC):
             recovered["role"] = "user"
             merged.append(recovered)
 
-        # Safety net: ensure the first non-system message is not a bare
-        # ``assistant`` message.  Providers like GLM reject system→assistant
-        # with error 1214.  Insert a synthetic user message to keep the
-        # sequence valid when replayed history starts at an assistant turn.
+        # Safety net: ensure the first non-system message is not an
+        # ``assistant`` message.  Providers like GLM and Gemini reject
+        # system→assistant (including tool-call turns).  Insert a synthetic
+        # user message to keep the sequence valid when replayed history
+        # starts at an assistant turn.
         for i, msg in enumerate(merged):
             if msg.get("role") != "system":
-                if msg.get("role") == "assistant" and not msg.get("tool_calls"):
+                if msg.get("role") == "assistant":
                     merged.insert(i, {"role": "user", "content": _SYNTHETIC_USER_CONTENT})
                 break
 

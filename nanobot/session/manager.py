@@ -212,7 +212,11 @@ class Session:
         # Avoid starting mid-turn when possible, except for proactive
         # assistant deliveries that the user may be replying to.
         for i, message in enumerate(sliced):
-            if message.get("role") == "user":
+            if (
+                message.get("role") == "user"
+                and not message.get("_command")
+                and not is_summary_checkpoint(message)
+            ):
                 start = i
                 if i > 0 and sliced[i - 1].get("_channel_delivery"):
                     start = i - 1

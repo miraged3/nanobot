@@ -776,3 +776,39 @@ def test_get_history_extend_to_user_keeps_newer_user_inside_window():
 
     assert [m["content"] for m in history] == ["new question", "new answer"]
     _assert_no_orphans(history)
+
+
+def test_get_history_skips_summary_checkpoint_and_command_when_finding_user_start():
+    session = Session(key="test:checkpoint-midturn")
+    session.messages.extend(
+        [
+            {"role": "user", "content": "old task"},
+            {"role": "assistant", "content": "old reply"},
+        ]
+    )
+    session.commit_summary_checkpoint("Summary of old task.")
+    session.messages.extend(
+        [
+            *_tool_turn("interrupted", 0),
+            {"role": "user", "content": "next real question"},
+            {"role": "assistant", "content": "next answer"},
+        ]
+    )
+
+    history = session.get_history()
+    assert [m["content"] for m in history] == ["next real question", "next answer"]
+    _assert_no_orphans(history)
+
+    cmd_session = Session(key="test:command-midturn")
+    cmd_session.messages.extend(
+        [
+            {"role": "user", "content": "/compact", "_command": True},
+            *_tool_turn("cmd_interrupted", 0),
+            {"role": "user", "content": "after command"},
+            {"role": "assistant", "content": "after answer"},
+        ]
+    )
+
+    cmd_history = cmd_session.get_history()
+    assert [m["content"] for m in cmd_history] == ["after command", "after answer"]
+    _assert_no_orphans(cmd_history)

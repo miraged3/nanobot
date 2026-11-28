@@ -1717,9 +1717,9 @@ class OpenAICompatProvider(LLMProvider):
                                 getattr(delta_obj, "tool_calls", None) or []
                             ):
                                 fn = _get(tool_delta, "function")
-                                tool_index = _get(tool_delta, "index")
+                                tool_index = accumulator.resolve_tool_call_index(tool_delta, idx)
                                 await _emit_chat_delta(on_tool_call_delta, {
-                                    "index": tool_index if tool_index is not None else idx,
+                                    "index": tool_index,
                                     "call_id": str(_get(tool_delta, "id") or ""),
                                     "name": str(_get(fn, "name") or "") if fn is not None else "",
                                     "arguments_delta": (
@@ -1783,6 +1783,8 @@ class OpenAICompatProvider(LLMProvider):
             self._content_parts: list[str] = []
             self._reasoning_parts: list[str] = []
             self._tool_calls: dict[int, dict[str, Any]] = {}
+            self._id_to_index: dict[str, int] = {}
+            self._last_tc_index: int | None = None
             self._finish_reason = "stop"
             self._usage: LLMUsage | None = None
 
@@ -1792,8 +1794,38 @@ class OpenAICompatProvider(LLMProvider):
                 "extra_content": None, "prov": None, "fn_prov": None,
             })
 
+        def resolve_tool_call_index(self, tc: Any, idx_hint: int) -> Any:
+            """Resolve stream slot index, falling back to tool-call id when index is omitted."""
+            raw_index = _get(tc, "index")
+            tc_id = _get(tc, "id")
+            tc_id_str = str(tc_id) if tc_id else ""
+            if raw_index is not None:
+                tc_index = raw_index
+                if tc_id_str and isinstance(tc_index, int) and not isinstance(tc_index, bool):
+                    self._id_to_index.setdefault(tc_id_str, tc_index)
+            elif tc_id_str:
+                existing = self._id_to_index.get(tc_id_str)
+                if existing is not None:
+                    tc_index = existing
+                else:
+                    used_max = max(
+                        max((k for k in self._tool_calls if isinstance(k, int)), default=-1),
+                        max(self._id_to_index.values(), default=-1),
+                    )
+                    tc_index = used_max + 1 if used_max >= 0 else idx_hint
+                    self._id_to_index[tc_id_str] = tc_index
+            else:
+                tc_index = (
+                    self._last_tc_index
+                    if idx_hint == 0 and self._last_tc_index is not None
+                    else idx_hint
+                )
+            if isinstance(tc_index, int) and not isinstance(tc_index, bool):
+                self._last_tc_index = tc_index
+            return tc_index
+
         def _accum_tc(self, tc: Any, idx_hint: int) -> None:
-            tc_index: int = _get(tc, "index") if _get(tc, "index") is not None else idx_hint
+            tc_index = self.resolve_tool_call_index(tc, idx_hint)
             buf = self._tool_call(tc_index)
             tc_id = _get(tc, "id")
             if tc_id:

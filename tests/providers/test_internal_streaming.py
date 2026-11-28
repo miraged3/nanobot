@@ -623,6 +623,52 @@ async def test_chat_sdk_normal_deltas_usage_and_tool_metadata(chat_sdk):
     assert (second.name, second.arguments) == ("read_file", {"path": "b.txt"})
 
 
+async def test_chat_sdk_parallel_tool_calls_without_index_split_by_id(chat_sdk):
+    """Providers like Gemini's OpenAI-compat SSE omit `index` on parallel tool_calls."""
+    stream = _ControlledChatStream([
+        _chat_event({
+            "tool_calls": [{
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "read_file", "arguments": '{"path":"/etc/hostname"}'},
+            }],
+        }),
+        _chat_event({
+            "tool_calls": [{
+                "id": "call_2",
+                "type": "function",
+                "function": {"name": "read_file", "arguments": '{"path":'},
+            }],
+        }),
+        _chat_event({
+            "tool_calls": [{
+                "function": {"arguments": '"/etc/os-release"}'},
+            }],
+        }),
+        _chat_event({}, finish="tool_calls"),
+    ])
+    provider, _ = chat_sdk([stream])
+    tool_deltas = []
+
+    async def on_tool(value):
+        tool_deltas.append(value)
+
+    result = await provider.chat_stream(
+        [{"role": "user", "content": "read both"}],
+        on_tool_call_delta=on_tool,
+    )
+
+    assert [d["index"] for d in tool_deltas] == [0, 1, 1]
+    assert len(result.tool_calls) == 2
+    first, second = result.tool_calls
+    assert (first.id, first.name, first.arguments) == (
+        "call_1", "read_file", {"path": "/etc/hostname"},
+    )
+    assert (second.id, second.name, second.arguments) == (
+        "call_2", "read_file", {"path": "/etc/os-release"},
+    )
+
+
 async def test_chat_sdk_mistral_thinking_and_legacy_function_call(chat_sdk):
     stream = _ControlledChatStream([
         _chat_event({
